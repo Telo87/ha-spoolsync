@@ -1,8 +1,6 @@
 """Filament library of the Bambu Lab cloud – what Bambu Studio and Bambu Handy show as spools.
 
-The API is not documented by Bambu Lab; endpoints and fields follow what the apps use. The cloud is
-behind Cloudflare, which turns away plain Python HTTP clients: requests go through curl_cffi with a
-browser fingerprint when it is installed.
+The API is not documented by Bambu Lab; endpoints and fields follow what the apps use.
 """
 
 from __future__ import annotations
@@ -13,6 +11,8 @@ import logging
 import time
 from pathlib import Path
 
+import aiohttp
+
 from .model import Spool, norm_color, to_grams
 
 _LOG = logging.getLogger(__name__)
@@ -21,18 +21,9 @@ API = {"global": "https://api.bambulab.com", "china": "https://api.bambulab.cn"}
 WEB = {"global": "https://bambulab.com", "china": "https://bambulab.cn"}
 FILAMENT = "/v1/design-user-service/my/filament/v2"
 PAGE = 100
-# the slicer's headers – the cloud treats the requests like those of a slicer
+# SpoolSync says who it is: the cloud blocks clients that pose as a browser or a slicer (HTTP 403)
 HEADERS = {
-    "User-Agent": "bambu_network_agent/01.09.05.01",
-    "X-BBL-Client-Name": "OrcaSlicer",
-    "X-BBL-Client-Type": "slicer",
-    "X-BBL-Client-Version": "01.09.05.51",
-    "X-BBL-Language": "en-US",
-    "X-BBL-OS-Type": "linux",
-    "X-BBL-OS-Version": "6.2.0",
-    "X-BBL-Agent-Version": "01.09.05.01",
-    "X-BBL-Executable-info": "{}",
-    "X-BBL-Agent-OS-Type": "linux",
+    "User-Agent": "SpoolSync (+https://github.com/Telo87/ha-spoolsync)",
     "Accept": "application/json",
 }
 
@@ -63,36 +54,21 @@ class AuthRequired(BambuError):
 
 
 class _Http:
-    """Small async HTTP wrapper: curl_cffi (browser fingerprint) or aiohttp as fallback."""
+    """Small async HTTP wrapper around aiohttp."""
 
     def __init__(self):
-        self._session = None
-        self._curl = None
+        self._session: aiohttp.ClientSession | None = None
 
     async def request(self, method: str, url: str, *, json_body=None, params=None,
                       headers=None) -> tuple[int, str, dict]:
-        if self._curl is None:
-            try:
-                from curl_cffi.requests import AsyncSession
-                self._session = AsyncSession(impersonate="chrome", timeout=20)
-                self._curl = True
-            except ImportError:
-                import aiohttp
-                self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
-                self._curl = False
+        if self._session is None:
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         try:
-            if self._curl:
-                r = await self._session.request(method, url, json=json_body, params=params,
-                                                headers=headers)
-                return r.status_code, r.text, dict(r.cookies)
             async with self._session.request(method, url, json=json_body, params=params,
-                                             headers=headers) as r:
-                text = await r.text()
-                return r.status, text, {k: v.value for k, v in r.cookies.items()}
-        except BambuError:
-            raise
-        except Exception as err:  # network errors of both libraries
-            raise BambuError(f"Bambu-Cloud nicht erreichbar: {err}") from err
+                                             headers={**HEADERS, **(headers or {})}) as r:
+                return r.status, await r.text(), {k: v.value for k, v in r.cookies.items()}
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise BambuError(f"Bambu-Cloud nicht erreichbar: {err or 'Zeitüberschreitung'}") from err
 
     async def close(self) -> None:
         if self._session is not None:
@@ -180,7 +156,10 @@ class Bambu:
         email = self._pending["email"]
         if self._pending["kind"] == "tfa":
             web = WEB[self.region]
-            _, _, cookies = await self.http.request("GET", f"{web}/api/csrf")
+            status, _, cookies = await self.http.request("GET", f"{web}/api/csrf")
+            if status == 403:  # the website checks for a real browser; only the API lets us in
+                raise BambuError("Bambu Lab lässt die Anmeldung per Authenticator-App nur im Browser "
+                                 "zu. Mit einem Code per E-Mail funktioniert sie.")
             csrf = cookies.get("bbl_csrf_token", "")
             status, text, cookies = await self.http.request(
                 "POST", f"{web}/api/sign-in/tfa",

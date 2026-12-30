@@ -3,7 +3,9 @@
 import json
 
 import pytest
-from spoolsync.bambu import Bambu, BambuError, to_spool
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from spoolsync.bambu import Bambu, BambuError, _Http, to_spool
 
 
 class FakeHttp:
@@ -53,6 +55,35 @@ async def test_expired_code_sends_a_new_one(tmp_path):
     with pytest.raises(BambuError, match="abgelaufen"):
         await bambu.submit_code("1")
     assert sum(1 for c in http.calls if c[1] == SEND) == 2
+
+
+async def test_requests_carry_our_own_name():
+    seen = {}
+
+    async def answer(request):
+        seen.update(request.headers)
+        return web.json_response({"ok": True})
+
+    app = web.Application()
+    app.router.add_get("/", answer)
+    http = _Http()
+    async with TestServer(app) as server:
+        status, _, _ = await http.request("GET", str(server.make_url("/")),
+                                          headers={"Authorization": "Bearer T"})
+    await http.close()
+    assert status == 200
+    assert seen["User-Agent"].startswith("SpoolSync")
+    assert seen["Authorization"] == "Bearer T"
+    assert not [h for h in seen if h.upper().startswith("X-BBL")]
+
+
+async def test_authenticator_sign_in_blocked_by_the_website(tmp_path):
+    http = FakeHttp({LOGIN: [(200, {"loginType": "tfa", "tfaKey": "K"})],
+                     "/api/csrf": [(403, {})]})
+    bambu = Bambu(tmp_path / "bambu.json", http)
+    assert await bambu.login("a@b.de", "pw") == "tfa"
+    with pytest.raises(BambuError, match="E-Mail"):
+        await bambu.submit_code("123456")
 
 
 def test_spool_from_the_cloud():

@@ -76,7 +76,7 @@ Ist das Problem behoben, verschwindet die Benachrichtigung von selbst. Abschaltb
 1. In der Konfiguration die **Adresse von Spoolman** eintragen (z. B. `http://<Adresse von Home
    Assistant>:7912`).
 2. SpoolSync öffnen und mit dem **Bambu-Lab-Konto** anmelden. Bambu Lab schickt meist einen Code
-   per E-Mail; bei aktivierter Zwei-Faktor-Anmeldung den Code der Authenticator-App eingeben. Das
+   per E-Mail. Die Anmeldung per Authenticator-App lässt Bambu Lab nur im Browser zu. Das
    Passwort wird nicht gespeichert, nur die Anmeldung (gültig etwa 90 Tage, danach neu anmelden).
 3. Unter **Geplante Änderungen** prüfen, was SpoolSync tun würde. Passt alles, mit **Jetzt
    abgleichen** übernehmen.

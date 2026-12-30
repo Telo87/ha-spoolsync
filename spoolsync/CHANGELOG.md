@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Fehler „Bambu-Cloud blockiert die Anfrage (HTTP 403)“ behoben: SpoolSync gibt sich gegenüber der
+  Bambu-Cloud nicht mehr als Browser und Slicer aus, sondern meldet sich mit eigenem Namen.
+- Die Anmeldung per Authenticator-App lässt Bambu Lab nur noch im Browser zu; SpoolSync sagt das
+  jetzt deutlich. Die Anmeldung mit Code per E-Mail ist davon nicht betroffen.
+
 ## 0.2.0
 
 - Ort in Spoolman: Steckt eine Spule laut Bambu Studio / Bambu Handy in einem AMS-Slot, wird das
